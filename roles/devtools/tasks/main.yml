@@ -1,0 +1,88 @@
+---
+- name: Install dev CLI packages
+  ansible.builtin.dnf:
+    name: "{{ devtools_dnf_packages }}"
+    state: present
+
+- name: Install Starship prompt
+  ansible.builtin.shell: curl -sS https://starship.rs/install.sh | sh -s -- -y
+  args:
+    creates: /usr/local/bin/starship
+
+- name: Add Starship init to .bashrc
+  ansible.builtin.lineinfile:
+    path: "{{ lookup('env', 'HOME') }}/.bashrc"
+    line: 'eval "$(starship init bash)"'
+    create: true
+
+# --- VS Code ---
+- name: Add Microsoft GPG key
+  ansible.builtin.rpm_key:
+    key: https://packages.microsoft.com/keys/microsoft.asc
+    state: present
+
+- name: Add VS Code repo
+  ansible.builtin.yum_repository:
+    name: vscode
+    description: Visual Studio Code
+    baseurl: https://packages.microsoft.com/yumrepos/vscode
+    gpgcheck: true
+    gpgkey: https://packages.microsoft.com/keys/microsoft.asc
+
+- name: Install VS Code
+  ansible.builtin.dnf:
+    name: code
+    state: present
+
+# --- Azure CLI ---
+- name: Add Azure CLI repo
+  ansible.builtin.yum_repository:
+    name: azure-cli
+    description: Azure CLI
+    baseurl: https://packages.microsoft.com/yumrepos/azure-cli
+    gpgcheck: true
+    gpgkey: https://packages.microsoft.com/keys/microsoft.asc
+
+- name: Install Azure CLI
+  ansible.builtin.dnf:
+    name: azure-cli
+    state: present
+
+# --- PowerShell ---
+- name: Add Microsoft production repo (covers PowerShell)
+  ansible.builtin.dnf:
+    name: https://packages.microsoft.com/config/rhel/9/packages-microsoft-prod.rpm
+    state: present
+    disable_gpg_check: true
+
+- name: Install PowerShell
+  ansible.builtin.dnf:
+    name: powershell
+    state: present
+
+# --- k9s (Kubernetes TUI) ---
+- name: Download k9s release
+  ansible.builtin.get_url:
+    url: https://github.com/derailed/k9s/releases/latest/download/k9s_Linux_amd64.tar.gz
+    dest: /tmp/k9s.tar.gz
+    mode: '0644'
+
+- name: Ensure k9s extraction directory exists
+  ansible.builtin.file:
+    path: /tmp/k9s_extract
+    state: directory
+    mode: '0755'
+
+- name: Extract k9s
+  ansible.builtin.unarchive:
+    src: /tmp/k9s.tar.gz
+    dest: /tmp/k9s_extract
+    remote_src: true
+    creates: /tmp/k9s_extract/k9s
+
+- name: Install k9s binary to /usr/local/bin
+  ansible.builtin.copy:
+    src: /tmp/k9s_extract/k9s
+    dest: /usr/local/bin/k9s
+    mode: '0755'
+    remote_src: true

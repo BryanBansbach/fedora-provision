@@ -1,0 +1,33 @@
+---
+- name: Provision Fedora Plasma daily driver
+  hosts: local
+  become: true
+  vars_files:
+    - group_vars/all.yml
+
+  roles:
+    - role: base
+      tags: ['base']
+
+    - role: nvidia
+      tags: ['nvidia']
+      when: enable_nvidia
+
+    - role: system_config
+      tags: ['system']
+
+    - role: devtools
+      tags: ['devtools']
+      when: enable_devtools
+
+    - role: gaming
+      tags: ['gaming']
+      when: enable_gaming
+
+    - role: content_creation
+      tags: ['content']
+      when: enable_content
+
+    - role: productivity
+      tags: ['productivity']
+      when: enable_productivity

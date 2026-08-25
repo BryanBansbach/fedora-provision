@@ -1,0 +1,39 @@
+---
+- name: Update all packages
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+
+- name: Enable RPM Fusion free repo
+  ansible.builtin.dnf:
+    name: "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-{{ ansible_facts['distribution_major_version'] }}.noarch.rpm"
+    state: present
+    disable_gpg_check: true
+
+- name: Enable RPM Fusion nonfree repo
+  ansible.builtin.dnf:
+    name: "https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-{{ ansible_facts['distribution_major_version'] }}.noarch.rpm"
+    state: present
+    disable_gpg_check: true
+
+- name: Install core base packages
+  ansible.builtin.dnf:
+    name: "{{ base_packages }}"
+    state: present
+
+- name: Check whether full ffmpeg is already installed
+  ansible.builtin.command: rpm -q ffmpeg
+  register: ffmpeg_check
+  failed_when: false
+  changed_when: false
+
+- name: Swap ffmpeg-free for full ffmpeg (proper codec support)
+  ansible.builtin.command: dnf swap ffmpeg-free ffmpeg --allowerasing -y
+  when: ffmpeg_check.rc != 0
+
+- name: Install full multimedia codec group
+  ansible.builtin.command: >
+    dnf group upgrade multimedia
+    --setopt="install_weak_deps=False"
+    --exclude=PackageKit-gstreamer-plugin -y
+  changed_when: false

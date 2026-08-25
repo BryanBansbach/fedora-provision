@@ -1,0 +1,129 @@
+---
+- name: Get currently running kernel version
+  ansible.builtin.command: uname -r
+  register: running_kernel
+  changed_when: false
+
+- name: Get newest installed kernel package version
+  ansible.builtin.shell: rpm -q kernel --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort -V | tail -n1
+  register: latest_kernel
+  changed_when: false
+
+- name: Fail early if a newer kernel is installed but not yet booted
+  ansible.builtin.fail:
+    msg: >
+      Running kernel ({{ running_kernel.stdout }}) doesn't match the
+      newest installed kernel ({{ latest_kernel.stdout }}). This usually
+      means the base role's system update just pulled in a new kernel
+      you haven't booted into yet. The NVIDIA akmod build targets
+      whatever kernel is CURRENTLY RUNNING, not the newest installed one -
+      reboot now, then re-run with --tags nvidia, or you'll get a
+      working module for the wrong kernel and a blank screen on next boot.
+  when: running_kernel.stdout not in latest_kernel.stdout
+
+- name: Install proprietary NVIDIA driver packages
+  ansible.builtin.dnf:
+    name:
+      - akmod-nvidia
+      - xorg-x11-drv-nvidia-cuda
+    state: present
+  register: nvidia_install
+
+- name: Force a synchronous akmod build (don't trust background timing)
+  ansible.builtin.command: akmods --force
+  become: true
+  when: nvidia_install.changed
+  changed_when: true
+
+- name: Regenerate initramfs for all installed kernels
+  ansible.builtin.command: dracut --force --regenerate-all
+  become: true
+  when: nvidia_install.changed
+  changed_when: true
+
+- name: Check Secure Boot state
+  ansible.builtin.command: mokutil --sb-state
+  register: sb_state
+  changed_when: false
+  failed_when: false
+
+- name: Secure Boot key enrollment (only runs when Secure Boot is on)
+  when: "'enabled' in sb_state.stdout"
+  block:
+    - name: Ensure python3-pexpect is installed (required by the expect module)
+      ansible.builtin.dnf:
+        name: python3-pexpect
+        state: present
+      become: true
+
+    - name: Ensure the akmods signing keypair exists
+      ansible.builtin.command: kmodgenca -a
+      args:
+        creates: /etc/pki/akmods/certs/public_key.der
+      become: true
+
+    - name: Check whether the akmods signing key is already enrolled
+      ansible.builtin.command: mokutil --test-key /etc/pki/akmods/certs/public_key.der
+      register: mok_test
+      changed_when: false
+
+    - name: Queue the key for enrollment if it isn't already
+      when: "'already enrolled' not in (mok_test.stdout | lower)"
+      block:
+        - name: Generate a one-time MOK enrollment password
+          ansible.builtin.set_fact:
+            mok_password: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=16') }}"
+          no_log: true
+
+        - name: Queue the key for MOK enrollment (answers the password prompts)
+          ansible.builtin.expect:
+            command: mokutil --import /etc/pki/akmods/certs/public_key.der
+            responses:
+              "[Pp]assword:": "{{ mok_password }}"
+          become: true
+          no_log: true
+
+        - name: Save the one-time password to a local file as a backup
+          ansible.builtin.copy:
+            content: |
+              One-time MOK enrollment password: {{ mok_password }}
+              Delete this file after you've completed enrollment at the
+              blue MokManager screen on next boot.
+            dest: "{{ lookup('env', 'HOME') }}/mok-enrollment-password.txt"
+            mode: '0600'
+
+        - name: "ACTION REQUIRED - this last step can't be scripted"
+          ansible.builtin.debug:
+            msg:
+              - "=================================================================="
+              - "A Secure Boot key enrollment request is now pending."
+              - "This step genuinely can't be automated - it happens in firmware,"
+              - "before the OS boots, specifically so nothing running IN the OS"
+              - "(including Ansible) can silently approve it."
+              - ""
+              - "One-time enrollment password: {{ mok_password }}"
+              - "(also saved to ~/mok-enrollment-password.txt as a backup)"
+              - ""
+              - "On your NEXT REBOOT:"
+              - "  1. A blue 'MokManager' screen appears automatically."
+              - "  2. Choose Enroll MOK -> Continue -> Yes"
+              - "  3. Type the password above and press Enter"
+              - "     (keyboard is US QWERTY at this screen regardless of your"
+              - "     normal layout)"
+              - "  4. It reboots again on its own once enrolled."
+              - ""
+              - "Verify afterward with: mokutil --list-enrolled | grep -i akmods"
+              - "=================================================================="
+
+        - name: Wait for acknowledgment before continuing
+          ansible.builtin.pause:
+            prompt: "Press Enter once you've noted the password above"
+
+- name: Reboot reminder
+  ansible.builtin.debug:
+    msg: >
+      NVIDIA driver installed - a REBOOT is required before continuing.
+      After rebooting (and completing MOK enrollment above, if it was
+      triggered), verify with `nvidia-smi`, then re-run this playbook
+      with: ansible-playbook site.yml --tags system,devtools,gaming,content,productivity
+  when: nvidia_install.changed

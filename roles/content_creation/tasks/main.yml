@@ -1,0 +1,16 @@
+---
+- name: Install content creation packages
+  ansible.builtin.dnf:
+    name: "{{ content_dnf_packages }}"
+    state: present
+
+- name: Add Flathub remote (idempotent, may already exist)
+  community.general.flatpak_remote:
+    name: flathub
+    state: present
+    flatpakrepo_url: https://flathub.org/repo/flathub.flatpakrepo
+
+- name: Install EasyEffects (mic noise suppression/compression) via Flatpak
+  community.general.flatpak:
+    name: com.github.wwmm.easyeffects
+    state: present

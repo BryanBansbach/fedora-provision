@@ -1,0 +1,6 @@
+*.retry
+*.log
+.vscode/
+.idea/
+*.swp
+__pycache__/

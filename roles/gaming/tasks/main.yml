@@ -1,0 +1,31 @@
+---
+- name: Install Steam and gaming performance tools
+  ansible.builtin.dnf:
+    name: "{{ gaming_dnf_packages }}"
+    state: present
+
+- name: Add invoking user to the gamemode group (required for CPU governor switching)
+  ansible.builtin.user:
+    name: "{{ lookup('env', 'USER') }}"
+    groups: gamemode
+    append: true
+  register: gamemode_group_result
+
+- name: Note that a fresh login is needed for the group change to apply
+  ansible.builtin.debug:
+    msg: >
+      Added to the 'gamemode' group, but group membership only applies
+      to NEW login sessions - log out and back in (or reboot) before
+      `gamemoded -t` will show the CPU governor test passing.
+  when: gamemode_group_result.changed
+
+- name: Add Flathub remote
+  community.general.flatpak_remote:
+    name: flathub
+    state: present
+    flatpakrepo_url: https://flathub.org/repo/flathub.flatpakrepo
+
+- name: Install ProtonUp-Qt (GE-Proton manager) via Flatpak
+  community.general.flatpak:
+    name: net.davidotek.pupgui2
+    state: present

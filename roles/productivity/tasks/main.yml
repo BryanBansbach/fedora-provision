@@ -1,0 +1,52 @@
+---
+- name: Install productivity packages
+  ansible.builtin.dnf:
+    name: "{{ productivity_dnf_packages }}"
+    state: present
+
+- name: Add Flathub remote (idempotent, may already exist)
+  community.general.flatpak_remote:
+    name: flathub
+    state: present
+    flatpakrepo_url: https://flathub.org/repo/flathub.flatpakrepo
+
+- name: Install Discord via Flatpak
+  community.general.flatpak:
+    name: com.discordapp.Discord
+    state: present
+
+# --- OneDrive (community client - no official Linux app exists) ---
+- name: Try installing OneDrive client from standard Fedora repos first
+  block:
+    - name: Install OneDrive client (Fedora repos)
+      ansible.builtin.dnf:
+        name: onedrive
+        state: present
+  rescue:
+    - name: Not in standard repos - fall back to the abraunegg OneDrive COPR
+      ansible.builtin.debug:
+        msg: >
+          onedrive not found in standard Fedora repos - falling back to
+          the COPR. If this ALSO fails, the COPR maintainer likely
+          hasn't built for this Fedora release yet (happens for a while
+          after each new Fedora version ships) - check
+          https://copr.fedorainfracloud.org/coprs/bpetkov/onedrive/
+          for available chroots before troubleshooting further.
+
+    - name: Enable abraunegg OneDrive client COPR repo
+      ansible.builtin.command: dnf copr enable -y bpetkov/onedrive
+      changed_when: false
+
+    - name: Install OneDrive client (COPR)
+      ansible.builtin.dnf:
+        name: onedrive
+        state: present
+
+- name: OneDrive first-run reminder
+  ansible.builtin.debug:
+    msg: >
+      OneDrive client installed but not yet configured. Run
+      `onedrive --synchronize` once as your regular user (not root) to
+      authenticate and do the first sync, then set up the systemd
+      user service (`systemctl --user enable --now onedrive`) for
+      background syncing.

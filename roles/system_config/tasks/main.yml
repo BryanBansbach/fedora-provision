@@ -1,0 +1,67 @@
+---
+- name: Ensure snapper is installed
+  ansible.builtin.dnf:
+    name: snapper
+    state: present
+
+- name: Check for existing snapper root config
+  ansible.builtin.command: snapper -c root get-config
+  register: snapper_root_check
+  failed_when: false
+  changed_when: false
+
+- name: Create snapper config for root btrfs subvolume
+  ansible.builtin.command: snapper -c root create-config /
+  when: snapper_root_check.rc != 0
+
+- name: Enable grub-btrfs COPR repo (not packaged in Fedora or RPM Fusion)
+  ansible.builtin.command: dnf copr enable -y kylegospo/grub-btrfs
+  changed_when: false
+
+- name: Install grub-btrfs (snapshots show up as boot entries)
+  ansible.builtin.dnf:
+    name: grub-btrfs
+    state: present
+
+- name: Reload systemd units (picks up the .snapshots mount Snapper just added to fstab)
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Enable grub-btrfs path watcher (regenerates grub menu when snapshots change)
+  ansible.builtin.systemd:
+    name: grub-btrfs.path
+    enabled: true
+    state: started
+  register: grub_btrfs_path_result
+  ignore_errors: true
+
+- name: Note if grub-btrfs path watcher couldn't start
+  ansible.builtin.debug:
+    msg: >
+      grub-btrfs.path didn't start automatically - known Fedora quirk,
+      the unit expects a .snapshots mount that systemd hasn't picked up
+      from fstab yet in this same session. Not fatal: Snapper and manual
+      `snapper rollback` work fine regardless, you just won't get
+      automatic GRUB menu entries per snapshot yet. To fix after a
+      reboot (lets systemd read the new fstab entry properly):
+      sudo systemctl enable --now grub-btrfs.path
+  when: grub_btrfs_path_result is failed
+
+- name: Ensure fwupd is installed and enabled
+  ansible.builtin.dnf:
+    name: fwupd
+    state: present
+
+- name: Enable and start fwupd service
+  ansible.builtin.systemd:
+    name: fwupd
+    enabled: true
+    state: started
+
+- name: Reminder about snapshot retention
+  ansible.builtin.debug:
+    msg: >
+      Snapper config created with default retention settings. Worth
+      tuning TIMELINE_LIMIT_* values in `snapper -c root edit-config`
+      once you know how much snapshot churn you're comfortable with -
+      defaults can eat disk space quickly with a lot of dnf activity.

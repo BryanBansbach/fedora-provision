@@ -1,0 +1,54 @@
+---
+# Flip these off to skip an entire role, e.g. on a future machine
+# (System76 laptop, a VM) that doesn't need gaming or NVIDIA.
+enable_nvidia: true
+enable_devtools: true
+enable_gaming: true
+enable_content: true
+enable_productivity: true
+
+# --- Package lists ---
+# Add/remove entries here rather than editing role tasks directly.
+# Removing an entry does NOT uninstall it on the next run - Ansible
+# only ensures state: present for what's listed. Add an explicit
+# `state: absent` task if you want true drift-correction later.
+
+base_packages:
+  - git
+  - vim
+  - tmux
+  - htop
+  - btop
+  - curl
+  - wget
+  - unzip
+  - dnf-plugins-core
+  - snapper
+
+devtools_dnf_packages:
+  - ripgrep
+  - fd-find
+  - bat
+  - eza
+  - zoxide
+  - podman
+  - podman-compose
+  - gcc
+  - make
+
+gaming_dnf_packages:
+  - steam
+  - gamemode
+  - mangohud
+
+content_dnf_packages:
+  - obs-studio
+  - kdenlive
+  - flameshot
+  - gimp
+  - inkscape
+  - audacity
+
+productivity_dnf_packages:
+  - remmina
+  - thunderbird
